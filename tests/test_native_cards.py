@@ -69,14 +69,13 @@ class Cards(unittest.TestCase):
         base = dict(model=MODEL, schemaVersion=2, facts=True, cards=True, actionLandscape='landscape:rules',
                     source=dict(profileId='demo', sessionId='one', branchId='main', start=self.start, end=self.start,
                                 firstId=f'm{self.start}', lastId=f'm{self.start}'),
-                    targets=[dict(documentId='portrait', sectionId='episodes'), dict(documentId=target),
-                             dict(documentId='landscape:new')])
+                    targets=[dict(documentId=target), dict(documentId='landscape:new')])
         prepared = self.ok('proposal.prepare', messages=messages, **base)
         prompt = json.loads(prepared['prompt'])
         seen = {t['documentId']: t for t in prompt['targets']}
         changes = [dict(documentId=target, baseHash=seen[target]['baseHash'], reason='The person said so.', **e)
                    for e in [*({'card': c} for c in found), *edits]]
-        output = dict(schemaVersion=2, requestHash=prompt['requestHash'], edits=changes, facts=[], suggestions=[])
+        output = dict(schemaVersion=2, requestHash=prompt['requestHash'], edits=changes, suggestions=[])
         reply = self.ok('proposal.record', snapshotId=prepared['snapshotId'], output=json.dumps(output),
                         messages=messages, **base)
         self.ok('proposal.approve', proposalId=reply['proposalId'])
@@ -170,7 +169,7 @@ class Cards(unittest.TestCase):
 
     def test_learning_the_same_lesson_counts_it(self):
         seen, _ = self.learn(dict(kind='same', old='Short answers'))
-        self.assertTrue(seen['actionRules'])
+        self.assertNotIn('actionRules', seen)  # The host sent actionLandscape: accepted and ignored.
         self.assertEqual([c['title'] for c in seen['cards']], ['Short answers', 'Read before a merge'])
         card = cards.parse(self.read('cards/rules.md'))[0]
         self.assertEqual((card.count, card.text), (3, 'Keep answers short.'))
@@ -191,6 +190,13 @@ class Cards(unittest.TestCase):
         self.ok('history.undo', transactionId=undo)
         self.assertIn('Keep answers short.', self.read('cards/rules.md'))
         self.assertFalse((self.root / 'history/rules.md').exists())
+
+    def test_learning_adds_no_before_line_and_keeps_one_that_is_there(self):
+        words = dict(words=['merge'], text='Read it all.')
+        self.learn(dict(kind='new', title='Check the oven', before='build', **words),
+                   dict(kind='replace', old='Read before a merge', title='Read first', before='orders', **words))
+        held = {c.title: c.before for c in cards.parse(self.read('cards/rules.md'))}
+        self.assertEqual(held, {'Short answers': None, 'Read first': 'merge', 'Check the oven': None})
 
     def test_learning_something_new_adds_a_card_and_dates_a_now_line(self):
         self.learn(dict(kind='new', title='Seed order', words=['seeds', 'shop'], text='Order in March.'),

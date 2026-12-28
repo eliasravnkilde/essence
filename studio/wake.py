@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import random
+import re
 import shutil
 import signal
 import tempfile
@@ -18,6 +19,7 @@ from typing import Callable, Optional, Sequence
 from zoneinfo import ZoneInfo
 
 from . import folder, journal, limits, pulse, schedule, wire
+from .config import IDENTITY_END
 from .folder import Paths
 from .model import FakeSession, ModelStartError, TokenError, open_session
 from .types import Context, ModelReply, Usage, VerbResult
@@ -92,7 +94,10 @@ def load_identity(cfg) -> tuple:
             ended = True
             break
         out.append(line)
-    if not inside or not ended:
+    # Only a portrait that holds section 1 alone, read with the default end line, may lack that line.
+    alone = (ident.end == IDENTITY_END and inside and out[0].startswith("### 1.")
+             and not any(re.match(r"### \d+\.", line) for line in out[1:]))
+    if not ended and not alone:
         return None, "identity markers missing"
     text = "\n".join(out).strip()
     if not text:
